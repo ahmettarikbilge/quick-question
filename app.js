@@ -69,7 +69,7 @@ function review(){
   const dirty=()=>{current.ready=false;};$('#stem').oninput=e=>{q.stem=e.target.value;dirty();};document.querySelectorAll('[data-opt]').forEach(el=>el.oninput=()=>{q.options[Number(el.dataset.opt)].text=el.value;dirty();});
   $('#answer').onchange=e=>{q.answer=e.target.value;dirty();save();};app.onchange=e=>{if(e.target.matches('input,textarea'))save();};
   $('#prev').onclick=()=>{pos--;review();};$('#next').onclick=()=>{pos++;review();};
-  $('#page').onchange=e=>{q.page=Number(e.target.value);q.start=0;q.end=1;dirty();save();review();};
+  $('#page').onchange=e=>{q.page=Number(e.target.value);q.start=0;q.end=1;q.left=0;q.right=1;dirty();save();review();};
   $('#add').onclick=()=>{current.questions.push(blank(q.page));pos=current.questions.length-1;dirty();save();review();};
   $('#more').onclick=()=>{const id='ABCDE'.split('').find(id=>!q.options.some(o=>o.id===id));if(id)q.options.push({id,text:''});dirty();save();review();};
   $('#less').onclick=()=>{if(q.options.pop().id===q.answer)q.answer='';dirty();save();review();};
@@ -85,7 +85,8 @@ $('#close').onclick=()=>$('#viewer').close();$('#zoom').onclick=e=>{e.target.tex
 async function viewQuestion(q){
   const img=new Image();img.src=current.pages[q.page].image;await img.decode();
   const top=Math.floor(q.start*img.height),height=Math.max(1,Math.ceil(q.end*img.height)-top);
-  const c=document.createElement('canvas');c.width=img.width;c.height=height;c.getContext('2d').drawImage(img,0,top,img.width,height,0,0,img.width,height);viewImage(c.toDataURL('image/jpeg',.94));
+  const left=Math.floor((q.left??0)*img.width),width=Math.max(1,Math.ceil((q.right??1)*img.width)-left);
+  const c=document.createElement('canvas');c.width=width;c.height=height;c.getContext('2d').drawImage(img,left,top,width,height,0,0,width,height);viewImage(c.toDataURL('image/jpeg',.94));
 }
 function play(){
   if(!game||!current)return studio();

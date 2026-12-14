@@ -1,4 +1,4 @@
-const marker = /^\s*(?:Soru\s*)?(\d{1,3})\s*[.)-]\s*/i;
+const marker = /^\s*(?:Soru\s*)?(\d{1,3})\s*(?:[.)]|-(?!\s*\d))\s*/i;
 const keyTitle = /(?:cevap|yan[ıi]t)\s+anahtar[ıi]/i;
 const labels = /(?:^|\s)([A-E])\s*[).:](?=\s*\S|$)\s*/g;
 
@@ -6,19 +6,30 @@ export function parsePages(pages) {
   const keys = new Map(), drafts = [];
   let inKey = false;
   for (const [page, source] of pages.entries()) {
-    let chunk = [], number = null;
+    let chunk = [], number = null, inlineAnswer = null, column = null;
     const finish = end => {
       if (!chunk.length) return;
       const raw = chunk.map(line => line.text).join('\n');
       const hits = [...raw.matchAll(labels)];
       const body = raw.slice(0, hits[0]?.index ?? raw.length).replace(marker, '').trim();
       const options = hits.map((hit,i) => ({id:hit[1], text:raw.slice(hit.index + hit[0].length, hits[i+1]?.index ?? raw.length).trim()}));
-      if (number || hits.length || body.includes('?')) {
-        drafts.push({page, number, stem:body, options:options.length ? options : blankOptions(), answer:'', start:Math.max(0,chunk[0].top-.008), end:Math.min(end,1)});
+      if (body && (hits.length >= 2 || body.includes('?'))) {
+        drafts.push({page, number, stem:body, options:options.length ? options : blankOptions(), answer:options.some(o=>o.id===inlineAnswer) ? inlineAnswer : '', left:column?.left ?? 0, right:column?.right ?? 1, start:Math.max(0,chunk[0].top-.008), end:Math.min(end,1)});
       }
-      chunk=[];
+      chunk=[]; inlineAnswer=null;
     };
     for (const line of source.lines) {
+      if (line.column !== column) {finish(1);number=null;column=line.column;}
+      // Embedded fonts can split a single heading into several positioned text runs.
+      const inline = /^(?:DOĞRUCEVAP|DOĞRUYANIT|CORRECTANSWER)[:：]([A-E])\.?$/u.exec(
+        line.text.normalize('NFC').replace(/\s/g,'').toLocaleUpperCase('tr-TR')
+      );
+      if (inline) {
+        inlineAnswer=inline[1].toUpperCase();
+        finish(line.top);
+        number=null;
+        continue;
+      }
       const key = keyTitle.exec(line.text);
       if (key) {finish(line.top); inKey=true;}
       if (inKey) {
@@ -37,7 +48,7 @@ export function parsePages(pages) {
   }
   for(const q of drafts) {
     const key=keys.get(q.number);
-    if(key && drafts.filter(x=>x.number===q.number).length===1 && q.options.some(o=>o.id===key)) q.answer=key;
+    if(!q.answer && key && drafts.filter(x=>x.number===q.number).length===1 && q.options.some(o=>o.id===key)) q.answer=key;
   }
   return drafts;
 }
@@ -48,6 +59,20 @@ function pdfLines(items, view, pdf) {
     const t=pdf.Util.transform(view.transform,i.transform);
     return {text:i.str,x:t[4],y:t[5],height:Math.max(3,Math.hypot(t[2],t[3]))};
   }).sort((a,b)=>a.y-b.y || a.x-b.x);
+  // Independent question numbers on both margins identify a two-column page.
+  const numbered=runs.filter(run=>marker.test(run.text) && !/^\s*\d+\s*[-–]\s*\d+/.test(run.text));
+  const rightStarts=numbered.filter(run=>run.x>view.width*.46 && run.x<view.width*.60);
+  if(rightStarts.length && numbered.some(run=>run.x<view.width*.15)) {
+    const split=Math.min(...rightStarts.map(r=>r.x))-view.width*.008;
+    return [[0,split],[split,view.width]].flatMap(([left,right])=>{
+      const column={left:left/view.width,right:right/view.width};
+      return joinRows(runs.filter(run=>run.x>=left && run.x<right),view).map(line=>({...line,column}));
+    });
+  }
+  return joinRows(runs,view);
+}
+
+function joinRows(runs,view) {
   const rows=[];
   for(const run of runs) {
     const row=rows.at(-1);
