@@ -1,9 +1,19 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f8f8fb"><title>Quick Question · Soru atölyesi</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./assets/icon-192.png"><link rel="icon" href="./assets/icon.svg"><link rel="stylesheet" href="./style.css"></head>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f8f8fb"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Quick Question"><title>Quick Question · Soru atölyesi</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./assets/icon-192.png"><link rel="icon" href="./assets/icon.svg"><link rel="stylesheet" href="./style.css"></head>
 <body>
-<header><div class="bar"><a class="brand" href="#studio"><img src="./assets/icon.svg" width="36" height="36" alt="">Quick Question</a><nav aria-label="Ana menü"><a href="#studio" id="studioNav">Atölye</a><a href="#sets" id="setsNav">Setlerim</a></nav></div></header>
+<header><div class="bar"><a class="brand" href="#studio"><img src="./assets/icon.svg" width="36" height="36" alt="">Quick Question</a><nav aria-label="Ana menü"><a href="#studio" id="studioNav">Atölye</a><a href="#sets" id="setsNav">Setlerim</a><button id="install" type="button" aria-label="Uygulamayı yükle" title="Uygulamayı yükle"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Uygulamayı yükle</span></button></nav></div></header>
 <main id="app"></main>
 <input id="files" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" multiple hidden>
+<dialog id="mapDialog" aria-label="Soru haritası"></dialog>
+<dialog id="installDialog" aria-labelledby="installTitle">
+<div class="row"><h2 id="installTitle">Quick Question’ı yükle</h2><form method="dialog"><button class="secondary">Kapat</button></form></div>
+<button class="primary" id="nativeInstall" hidden>Bu cihaza yükle</button>
+<section class="phoneInstall"><img src="./assets/install.png" alt="Telefonda Quick Question’ı açan QR kod"><div><h3>Telefonda aç</h3><p>Telefonun kamerasıyla kodu okut. Gerekirse siteyi açtığın hesapla giriş yap.</p></div></section>
+<p><b>iPhone ve iPad</b><br>Safari’de Paylaş menüsünden Ana Ekrana Ekle’yi seç. Web Uygulaması Olarak Aç seçeneğini etkinleştirip Ekle’ye dokun.</p>
+<p><b>Android</b><br>Chrome menüsünde Yükle ve kısayol oluştur ya da Ana ekrana ekle seçeneğini açıp Yükle’ye dokun.</p>
+<p class="desktopGuide"><b>Bilgisayar</b><br>Safari’de Dosya menüsünden Dock’a Ekle’yi seç. Chrome’da Yayınla, kaydet ve paylaş menüsünden Sayfayı uygulama olarak yükle’yi seç.</p>
+<p class="minor">Setler ve tur ilerlemesi bu cihazdaki uygulamada saklanır.</p>
+</dialog>
 <dialog id="editor" aria-labelledby="editTitle"></dialog>
 <dialog id="viewer"><div class="viewerbar"><b>Kaynak sayfa</b><button id="zoom">Yakınlaştır</button><button id="close">Kapat</button></div><div class="imagebox"><img alt="Yüklenen belgenin kaynak sayfası"></div></dialog>
-<script type="module" src="./app.js"></script></body></html>
+<script src="./install.js"></script><script type="module" src="./app.js"></script></body></html>

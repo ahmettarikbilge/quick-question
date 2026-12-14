@@ -80,3 +80,48 @@ header{background:#fff;border-bottom:1px solid var(--border)}.bar,main{width:min
 }
 #figure{display:block;width:100%;background:white;border:1px solid var(--border);border-radius:12px;padding:0;overflow:hidden;cursor:zoom-in;margin:0 0 15px}
 #figure img{display:block;max-height:220px;width:100%;object-fit:contain}
+#install:not([hidden]){display:inline-flex;align-items:center;gap:7px;border:0;background:none;color:var(--purple);font-weight:600;padding:7px 9px;font-size:.94rem}
+#installDialog,#mapDialog{width:min(94vw,510px);max-height:90dvh;padding:24px}
+#installDialog p{margin-top:14px;line-height:1.5}
+#nativeInstall{margin:18px 0 4px}
+.phoneInstall{display:flex;align-items:center;gap:16px;margin:18px 0;padding:12px;background:#f6f4fe;border-radius:14px}
+.phoneInstall img{width:145px;flex-shrink:0;border-radius:8px}
+.phoneInstall p{font-size:.93rem}
+.gameLayout{display:grid;grid-template-columns:minmax(0,1fr) 276px;gap:26px;align-items:start}
+.gameLayout>.quiz{width:100%;min-width:0}
+.sidebarMap{position:sticky;top:22px;padding:20px}
+.mapHeader,.legend,.gameActions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mapHeader h3{font-size:1.08rem}
+.mapGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(39px,1fr));gap:8px;margin:19px -4px 12px;padding:4px;max-height:48dvh;overflow-y:auto}
+.mapCell{border:1px solid #dddbea;color:#565269;background:#fafafd;position:relative;min-height:42px;border-radius:10px;font-size:.95rem;font-weight:650;font-variant-numeric:tabular-nums;padding:3px}
+.mapCell span{position:absolute;top:0;right:3px;font-size:.75rem}
+.mapCell.correct{background:#e5f7eb;color:#186540;border-color:#a6daba}
+.mapCell.incorrect{background:#fff0ef;color:#a63240;border-color:#edb8be}
+.mapCell.neutral{background:#e8f0ff;color:#2a5198;border-color:#b2c8f2}
+.mapCell.skipped{background:#fff4db;color:#865300;border-color:#e7c77a}
+.mapCell[aria-current],.mapCell:hover{outline:2px solid var(--purple);outline-offset:1px}
+.legend{justify-content:flex-start;color:var(--muted);font-size:.88rem;line-height:1.5;gap:5px 12px}
+.okText{color:#186540}.badText{color:#a63240}
+.blanks,.summary{width:100%;margin-top:12px;justify-content:center}
+#showMap{display:none}
+.gameActions{margin-top:18px}
+.gameActions button{min-height:44px}
+.gameActions button:disabled{cursor:default}
+.resultMap{max-width:440px;text-align:left;margin:26px auto 0}
+.closeMap{float:right;margin:-8px 0 0 12px}
+#mapDialog .mapGrid{clear:both;grid-template-columns:repeat(auto-fill,minmax(43px,1fr))}
+@media(max-width:960px){
+  .gameLayout{display:block}.sidebarMap{display:none}
+  #showMap{display:block;width:100%;margin-bottom:16px}
+}
+@media(max-width:760px){
+  #install span,.phoneInstall,.desktopGuide{display:none}
+  #install:not([hidden]){padding:6px}
+  .bar{width:calc(100% - 24px)}
+  nav a{padding:8px 6px}
+  .brand{font-size:1rem;letter-spacing:-.055em}
+  #mapDialog,#installDialog{padding:18px}
+  #installDialog h2{font-size:1.18rem}
+  main{padding-bottom:calc(30px + env(safe-area-inset-bottom))}
+}
+@media(max-width:355px){.brand{font-size:.9rem;gap:4px}.brand img{width:24px;height:24px}nav a{font-size:.82rem;padding:8px 4px}}

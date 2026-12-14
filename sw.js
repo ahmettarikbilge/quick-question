@@ -1,5 +1,5 @@
-const cacheName='quick-question-demo-v3';
-const appFiles=['./', './app.js', './reader.js', './style.css', './manifest.webmanifest', './assets/icon.svg', './assets/geometri.pdf'];
+const cacheName='quick-question-demo-v4';
+const appFiles=['./', './app.js', './reader.js', './style.css', './manifest.webmanifest', './assets/icon.svg', './assets/geometri.pdf','./install.js','./assets/install.png','./assets/icon-192.png','./assets/icon-512.png'];
 const readerFiles=[
   './vendor/pdf.min.mjs',
   './vendor/pdf.worker.min.mjs',
@@ -31,7 +31,7 @@ self.addEventListener('install',event=>{
   event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll([...appFiles,...readerFiles])).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate',event=>{
-  event.waitUntil(Promise.all(['quick-question-demo-v1','quick-question-demo-v2'].map(name=>caches.delete(name))).then(()=>self.clients.claim()));
+  event.waitUntil(Promise.all(['quick-question-demo-v3','quick-question-demo-v1','quick-question-demo-v2'].map(name=>caches.delete(name))).then(()=>self.clients.claim()));
 });
 self.addEventListener('fetch',event=>{
   if(event.request.method!=='GET'||new URL(event.request.url).origin!==self.location.origin)return;
