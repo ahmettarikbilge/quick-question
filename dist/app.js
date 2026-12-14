@@ -30,7 +30,12 @@ Object.assign(icons,{
 function getRound(set) {
   try {
     const round=JSON.parse(localStorage.getItem('round:'+set.id));
-    if (round?.order?.length && round.order.every(i=>set.questions[i])) return round;
+    if(round?.order?.length && round.order.every(i=>set.questions[i])) {
+      // Rounds saved before free navigation were always answered in order.
+      round.sequence ??= round.picks.flatMap((answer,i)=>answer?[i]:[]);
+      round.visited ??= [...new Set([...round.sequence,round.index])];
+      return round;
+    }
   } catch {}
   return null;
 }
@@ -47,10 +52,10 @@ function setRows(sets) {
   if (!sets.length) return '<p class="muted">İlk setin için bir PDF veya görsel yükle.</p>';
   return sets.map(set=>{
     const round=getRound(set);
-    const finished=round && round.index===round.order.length;
-    const resume=round && !finished && round.picks.length;
+    const finished=round && round.index===round.order.length && answeredCount(round)===round.order.length;
+    const resume=round && !finished && (round.index || answeredCount(round));
     const action=finished?'Tekrar oyna':resume?'Devam et':'Oyna';
-    const info=resume?' · '+round.picks.length+'/'+round.order.length+' yanıtlandı':'';
+    const info=resume?' · '+answeredCount(round)+'/'+round.order.length+' yanıtlandı':'';
     const known=set.questions.filter(q=>q.answer).length;
     return `<button class="setrow" data-set="${escape(set.id)}">
       <span class="tile">${icon('stack')}</span>
@@ -141,7 +146,7 @@ async function prepare(files) {
 }
 
 function startGame(order=current.questions.map((_,i)=>i)) {
-  game={order,index:0,picks:[]};
+  game={order,index:0,picks:[],sequence:[],visited:[0]};
   remember();
   go('#play/'+current.id);
 }
@@ -150,7 +155,8 @@ function openSet(set) {
   current=set;
   notice='';
   game=getRound(set);
-  if(!game || game.index===game.order.length)startGame();
+  if(!game || (game.index===game.order.length && nextBlank()<0))startGame();
+  else if(game.index===game.order.length){game.index=nextBlank();remember();go('#play/'+set.id);}
   else go('#play/'+set.id);
 }
 function viewImage(src){const dlg=$('#viewer');$('.imagebox').classList.remove('big');$('.imagebox img').src=src;$('#zoom').textContent='Yakınlaştır';dlg.showModal();}
@@ -211,7 +217,10 @@ function editQuestion(index,adding=false) {
     } else {
       delete draft.conflict;
       current.questions[index]=draft;
-      if(!draft.options.some(o=>o.id===game.picks[game.index]))game.picks.length=game.index;
+      if(!draft.options.some(o=>o.id===game.picks[game.index])) {
+        game.picks[game.index]=null;
+        game.sequence=game.sequence.filter(i=>i!==game.index);
+      }
     }
     editor.close();
     remember();
@@ -223,34 +232,107 @@ function editQuestion(index,adding=false) {
   editor.scrollTop=0;
 }
 
+function answeredCount(round) {
+  return round.picks.filter(Boolean).length;
+}
+
+function visit(index) {
+  game.index=index;
+  if(index<game.order.length && !game.visited.includes(index))game.visited.push(index);
+  remember();
+  play();
+  window.scrollTo(0,0);
+}
+
+function nextBlank() {
+  const length=game.order.length;
+  for(let offset=1; offset<=length; offset++) {
+    const candidate=(game.index+offset)%length;
+    if(!game.picks[candidate])return candidate;
+  }
+  return -1;
+}
+
+function questionMap(stats) {
+  const length=game.order.length;
+  const remaining=length-answeredCount(game);
+  const cells=game.order.map((questionIndex,i)=>{
+    const answer=current.questions[questionIndex].answer;
+    const pick=game.picks[i];
+    let state='empty', label='Boş', mark='';
+    if(pick) {
+      if(!answer){state='neutral';label='Puansız';mark='•';}
+      else if(answer===pick){state='correct';label='Doğru';mark='✓';}
+      else {state='incorrect';label='Yanlış';mark='×';}
+    }else if(game.visited.includes(i) && i!==game.index){
+      state='skipped';label='Boş bırakıldı';mark='–';
+    }
+    return `<button class="mapCell ${state}" data-position="${i}"
+      aria-label="${i+1}. soru, ${label}" ${i===game.index?'aria-current="step"':''}>
+      ${i+1}<span aria-hidden="true">${mark}</span></button>`;
+  }).join('');
+  const blank=nextBlank();
+  return `<div class="mapHeader"><h3>Soru haritası</h3>
+    <span class="minor">${answeredCount(game)}/${length} yanıt</span></div>
+    <div class="mapGrid">${cells}</div>
+    <div class="legend"><span class="okText">${stats.correct} doğru</span>
+    <span class="badText">${stats.wrong.length} yanlış</span>
+    <span>${remaining} boş</span>${stats.unknown?'<span>'+stats.unknown+' puansız</span>':''}</div>
+    ${remaining && blank!==game.index?'<button class="quiet blanks">Boşlara dön</button>':''}
+    ${game.index<length?'<button class="link summary">Tur özeti</button>':''}`;
+}
+
+function bindMap(container) {
+  container.onclick=e=>{
+    const button=e.target.closest('button');
+    if(!button)return;
+    if(button.matches('.closeMap'))return $('#mapDialog').close();
+    let index;
+    if(button.hasAttribute('data-position'))index=Number(button.dataset.position);
+    else if(button.matches('.blanks'))index=nextBlank();
+    else if(button.matches('.summary'))index=game.order.length;
+    else return;
+    if($('#mapDialog').open)$('#mapDialog').close();
+    if(index>=0)visit(index);
+  };
+}
+
 function score() {
   const result={xp:0,streak:0,correct:0,wrong:[],unknown:0,bonus:0};
-  game.picks.forEach((pick,i)=>{
-    const index=game.order[i];
+  for(const position of game.sequence) {
+    const pick=game.picks[position];
+    if(!pick)continue;
+    const index=game.order[position];
     const answer=current.questions[index].answer;
-    result.bonus=0;
-    if(!answer){result.unknown++;return;}
+    if(!answer){result.unknown++;continue;}
     if(answer===pick){
       result.correct++;
       result.streak++;
-      result.bonus=result.streak%3===0?5:0;
-      result.xp+=10+result.bonus;
+      const bonus=result.streak%3===0?5:0;
+      result.xp+=10+bonus;
+      if(position===game.index)result.bonus=bonus;
     }else{
       result.wrong.push(index);
       result.streak=0;
     }
-  });
+  }
   return result;
 }
 
 function results(stats) {
+  const remaining=game.order.length-answeredCount(game);
   app.innerHTML=`<section class="card quiz results">
     <div class="reward">${icon('bolt')} ${stats.xp} XP</div>
-    <h1>Tur tamamlandı!</h1><p class="muted">${stats.correct} doğru · ${stats.wrong.length} yanlış${stats.unknown?' · '+stats.unknown+' puansız':''}</p>
-    <div class="actions">${stats.wrong.length?'<button class="primary" id="retry">Yanlışları tekrar et</button>':''}
-    <button class="secondary" id="again">Yeniden oyna</button><a class="quiet" href="#sets">Setlerim</a></div></section>`;
+    <h1>${remaining?'Tur özeti':'Tur tamamlandı!'}</h1>
+    <div class="resultMap">${questionMap(stats)}</div>
+    <div class="actions">
+      ${!remaining && stats.wrong.length?'<button class="primary" id="retry">Yanlışları tekrar et</button>':''}
+      ${!remaining?'<button class="secondary" id="again">Yeniden oyna</button>':''}
+      <a class="quiet" href="#sets">Setlerim</a>
+    </div></section>`;
+  bindMap($('.resultMap'));
   if($('#retry'))$('#retry').onclick=()=>startGame(stats.wrong);
-  $('#again').onclick=()=>startGame();
+  if($('#again'))$('#again').onclick=()=>startGame();
 }
 
 function play() {
@@ -263,10 +345,13 @@ function play() {
   const last=game.index+1===game.order.length;
   const message=!q.answer?'Seçimin kaydedildi. Bu soru puansız.':
     correct?'Doğru! +'+(10+stats.bonus)+' XP':'Doğru cevap '+q.answer+' şıkkı.';
-  app.innerHTML=`<section class="quiz">
+  const remaining=game.order.length-answeredCount(game);
+  const map=questionMap(stats);
+  app.innerHTML=`<div class="gameLayout"><section class="quiz">
+    <button id="showMap" class="quiet" aria-haspopup="dialog">Soru haritası · ${remaining} boş</button>
     <div class="row roundHead"><b class="count">Soru ${game.index+1} / ${game.order.length}</b>
       <div class="stats"><span>${icon('fire')} ${stats.streak} seri</span><span>${icon('bolt')} ${stats.xp} XP</span></div></div>
-    <div class="progress"><i style="width:${100*game.picks.length/game.order.length}%"></i></div>
+    <div class="progress"><i style="width:${100*answeredCount(game)/game.order.length}%"></i></div>
     ${notice?'<p class="note">'+escape(notice)+'</p>':''}
     <article class="card">
       <div class="row tools"><button class="sourceLink" id="detail">${icon('image')} Kaynağı gör</button>
@@ -283,12 +368,26 @@ function play() {
           <span class="letter">${escape(o.id)}</span><span>${escape(o.text||'Görsel şık')}</span>
           ${right?icon('check'):selected&&q.answer?icon('cross'):''}</button>`;
       }).join('')}
-      ${answered?`<div class="feedback"><b role="status">${escape(message)}</b>
-        <button class="primary" id="advance">${last?'Sonucu gör':'Sonraki soru'}</button></div>`:''}
+      ${answered?`<div class="feedback"><b role="status">${escape(message)}</b></div>`:''}
+      <div class="gameActions">
+        <button class="secondary" id="previous" ${game.index===0?'disabled':''}>Önceki</button>
+        <button class="${answered?'primary':'quiet'}" id="advance">${!remaining?'Sonucu gör':last?'Tur özeti':answered?'Sonraki soru':'Boş bırak'}</button>
+      </div>
     </article>
     <div id="storageStatus" class="minor" role="status"></div>
     <div class="row under"><a class="link" href="#sets">Setlerime dön</a><button class="link" id="add">Soru ekle</button></div>
-    </section>`;
+    </section>
+    <aside class="card sidebarMap">${map}</aside></div>`;
+  bindMap($('.sidebarMap'));
+  $('#showMap').onclick=()=>{
+    const modal=$('#mapDialog');
+    modal.innerHTML='<button class="tool closeMap" aria-label="Kapat">'+icon('cross')+'</button>'+map;
+    bindMap(modal);
+    modal.showModal();
+    modal.querySelector('[aria-current]')?.focus();
+  };
+  $('#previous').onclick=()=>visit(game.index-1);
+  $('#advance').onclick=()=>visit(!remaining || last?game.order.length:game.index+1);
   $('#detail').onclick=async()=>viewImage(await cropQuestion(q));
   const figure=$('#figure');
   if(figure){
@@ -302,18 +401,20 @@ function play() {
   for(const button of app.querySelectorAll('[data-choice]')) {
     button.onclick=()=>{
       if(game.picks[game.index])return;
-      game.picks.push(q.options[Number(button.dataset.choice)].id);
+      game.picks[game.index]=q.options[Number(button.dataset.choice)].id;
+      game.sequence.push(game.index);
       remember();
       play();
       $('#advance').focus({preventScroll:true});
-      $('.feedback').scrollIntoView({block:'nearest'});
+      $('.gameActions').scrollIntoView({block:'nearest'});
     };
   }
-  if(answered)$('#advance').onclick=()=>{game.index++;remember();play();window.scrollTo(0,0);};
+
 }
 
 function render() {
   if(busy)return;
+  if($('#mapDialog').open)$('#mapDialog').close();
   if($('#editor').open)$('#editor').close();
   if($('#viewer').open)$('#viewer').close();
   const hash=location.hash;
@@ -325,7 +426,7 @@ function render() {
     if(!set)return go('#sets');
     if(current!==set || !game){
       current=set;
-      game=getRound(set) || {order:set.questions.map((_,i)=>i),index:0,picks:[]};
+      game=getRound(set) || {order:set.questions.map((_,i)=>i),index:0,picks:[],sequence:[],visited:[0]};
     }
     play();
   } else if(hash==='#review'||hash==='#play')return go('#sets');
@@ -337,4 +438,4 @@ library=(await allSets().catch(()=>{volatile=true;return [];})).sort((a,b)=>b.cr
 if(volatile)notice='Bu tarayıcıda kalıcı kayıt kullanılamıyor. Setler bu sekmede tutulacak.';
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
 render();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker' in navigator && !window.quickQuestionDesktop)navigator.serviceWorker.register('./sw.js').catch(()=>{});
