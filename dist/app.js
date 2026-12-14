@@ -1,12 +1,11 @@
-import {readFile,parsePages,blankOptions} from './reader.js';
+import {readFile,parseFiles,blankOptions} from './reader.js';
 
 const $=selector=>document.querySelector(selector), app=$('#app'), input=$('#files');
 const escape=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const icons={upload:'<path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/>',stack:'<path d="m3 8 9-5 9 5-9 5-9-5Zm0 5 9 5 9-5m-18 5 9 5 9-5"/>',lock:'<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'};
 function icon(name){return '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>';}
 const intro=(title,subtitle)=>'<div class="intro"><h1>'+title+'</h1><p>'+subtitle+'</p></div>';
-const art='<div class="art" aria-hidden="true"><span class="spark">✧</span><span class="spark two">✦</span><div class="sheet back"></div><div class="sheet"><div class="line"></div><div class="line" style="width:38%"></div><svg viewBox="0 0 90 65"><path d="M12 8v46h66Z" fill="#e4d6ff" stroke="#7450bf" stroke-width="2.4"/><path d="M12 46h8v8" stroke="#7450bf" fill="none"/><circle cx="78" cy="54" r="3" fill="#8551c2"/></svg></div></div>';
-let current=null, pos=0, game=null, busy=false, notice='', library=[], volatile=false;
+let current=null, game=null, busy=false, notice='', library=[], volatile=false;
 const dbPromise=new Promise((resolve,reject)=>{const req=indexedDB.open('quick-question-atolye',1);req.onupgradeneeded=()=>req.result.createObjectStore('sets',{keyPath:'id'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);}).catch(()=>null);
 async function allSets(){const db=await dbPromise;if(!db){volatile=true;return [];}
   return new Promise((ok,fail)=>{const req=db.transaction('sets').objectStore('sets').getAll();req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);});
@@ -18,96 +17,324 @@ async function save(){
   catch{volatile=true;notice='Tarayıcı bu seti kalıcı kaydedemedi. Bu sekmede çalışmaya devam edebilirsin.';const n=$('#storageStatus');if(n)n.textContent=notice;}
 }
 function go(hash){if(location.hash===hash)render();else location.hash=hash;}
-function rows(sets){return sets.length?sets.map(s=>'<button class="setrow" data-set="'+escape(s.id)+'"><span class="tile">'+icon('stack')+'</span><div><b class="filename">'+escape(s.name)+'</b><span class="minor">'+s.questions.length+' soru · '+s.pages.length+' sayfa · '+(s.ready?'Oynanabilir':'Taslak')+'</span></div></button>').join(''):'<div class="empty"><span class="tile">'+icon('stack')+'</span><div><b>Henüz soru setin yok</b><p class="minor">Hazırladığın setler burada görünecek.</p></div></div>';}
-function studio(){
-  app.innerHTML=intro('Soru atölyesi','PDF veya ekran görüntülerini yükle, sorularını kısa oyun turlarına dönüştür.')+
-  '<div class="columns"><section class="upload"><div class="drop"><div class="uploadmark">'+icon('upload')+'</div><h2>Dosyalarını buraya bırak</h2><p>PDF, PNG, JPG veya WebP · Dosya başına 20 MB</p><button id="choose" class="primary">Dosya seç</button></div><p class="footnote">'+icon('lock')+' Dosyaların bu cihazda işlenir.</p></section>'+
-  '<aside class="sample">'+art+'<div class="samplebody"><span class="minor">Örnek PDF · 2 soru</span><h2>Geometri antrenmanı</h2><p class="minor">Şekilli bir soruyla atölyeyi dene.</p><button class="secondary" id="sample">Örnek dosyayı dene</button></div></aside></div>'+
-  '<div id="message" role="status">'+(notice?'<div class="note">'+escape(notice)+'</div>':'')+'</div><section class="section"><div class="sectionhead"><h2>Son setlerim</h2></div>'+rows(library.slice(0,3))+'</section>';
+Object.assign(icons,{
+  edit:'<path d="m16 4 4 4M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15Z"/>',
+  image:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/>',
+  bolt:'<path d="M14 2 4 14h7l-1 8 10-12h-7Z"/>',
+  fire:'<path d="M12 22a8 8 0 0 0 8-8c0-4-3-9-8-12 1 5-2 8-4 10-1-2-1-3-1-5-2 2-3 5-3 7a8 8 0 0 0 8 8Z"/>',
+  play:'<path d="M7 4v16l13-8Z" fill="currentColor"/>',
+  check:'<path d="m5 12 5 5L20 6"/>',
+  cross:'<path d="m6 6 12 12M18 6 6 18"/>'
+});
+
+function getRound(set) {
+  try {
+    const round=JSON.parse(localStorage.getItem('round:'+set.id));
+    if (round?.order?.length && round.order.every(i=>set.questions[i])) return round;
+  } catch {}
+  return null;
+}
+
+function remember() {
+  try {
+    localStorage.setItem('round:'+current.id,JSON.stringify(game));
+  } catch {
+    notice='Bu tarayıcı tur ilerlemesini kaydedemedi.';
+  }
+}
+
+function setRows(sets) {
+  if (!sets.length) return '<p class="muted">İlk setin için bir PDF veya görsel yükle.</p>';
+  return sets.map(set=>{
+    const round=getRound(set);
+    const finished=round && round.index===round.order.length;
+    const resume=round && !finished && round.picks.length;
+    const action=finished?'Tekrar oyna':resume?'Devam et':'Oyna';
+    const info=resume?' · '+round.picks.length+'/'+round.order.length+' yanıtlandı':'';
+    const known=set.questions.filter(q=>q.answer).length;
+    return `<button class="setrow" data-set="${escape(set.id)}">
+      <span class="tile">${icon('stack')}</span>
+      <div><b class="filename">${escape(set.name)}</b>
+      <span class="minor">${set.questions.length} soru · ${known} cevap eşleşti${info}</span></div>
+      <span class="openSet">${icon('play')}${action}</span></button>`;
+  }).join('');
+}
+
+function studio() {
+  app.innerHTML=`<section class="studio">
+    ${intro('Soru atölyesi','PDF veya görsellerini yükle, ilk sorudan çözmeye başla.')}
+    <section class="upload">
+      <div class="drop">
+        <div class="uploadmark">${icon('upload')}</div>
+        <h2>Dosyalarını buraya bırak</h2>
+        <p>PDF, PNG, JPG veya WebP · Dosya başına 20 MB · En fazla 30 sayfa</p>
+        <button id="choose" class="primary">Dosya seç</button>
+        <button class="link" id="sample">Örnek PDF ile dene</button>
+      </div>
+      <div class="footnote">${icon('lock')} Dosyaların bu cihazda işlenir.</div>
+    </section>
+    <div role="status">${notice?'<p class="note">'+escape(notice)+'</p>':''}</div>
+    ${library.length?`<section class="section"><div class="sectionhead"><h2>Son setlerim</h2>
+      <a class="link" href="#sets">Tümünü gör</a></div>${setRows(library.slice(0,3))}</section>`:''}
+    </section>`;
   $('#choose').onclick=()=>input.click();
   const zone=$('.drop');
-  zone.ondragover=e=>{e.preventDefault();zone.classList.add('over');};zone.ondragleave=()=>zone.classList.remove('over');
+  zone.ondragover=e=>{e.preventDefault();zone.classList.add('over');};
+  zone.ondragleave=()=>zone.classList.remove('over');
   zone.ondrop=e=>{e.preventDefault();zone.classList.remove('over');prepare([...e.dataTransfer.files]);};
-  $('#sample').onclick=async e=>{e.currentTarget.disabled=true;try{const res=await fetch('./assets/geometri.pdf');if(!res.ok)throw Error();await prepare([new File([await res.blob()],'Geometri antrenmanı.pdf',{type:'application/pdf'})]);}catch{notice='Örnek PDF açılamadı. Yeniden deneyebilirsin.';render();}};
+  $('#sample').onclick=async e=>{
+    e.currentTarget.disabled=true;
+    try {
+      const res=await fetch('./assets/geometri.pdf');
+      if(!res.ok)throw Error();
+      await prepare([new File([await res.blob()],'Geometri antrenmanı.pdf',{type:'application/pdf'})]);
+    } catch {
+      busy=false;
+      notice='Örnek PDF açılamadı. Yeniden deneyebilirsin.';
+      render();
+    }
+  };
 }
-function libraryView(){app.innerHTML=intro('Setlerim','Bu tarayıcıda hazırladığın soru setleri.')+rows(library)+'<div class="actions"><a href="#studio" class="primary">Dosya yükle</a></div>';}
-input.onchange=()=>{const fs=[...input.files];input.value='';prepare(fs);};
-function blank(page){return {page,number:null,stem:'',options:blankOptions(),answer:'',start:0,end:1};}
-async function prepare(files){
+
+function libraryView() {
+  app.innerHTML=`<section class="studio">${intro('Setlerim','Bir set seçerek çözmeye devam et.')}
+    ${setRows(library)}<div class="actions"><a href="#studio" class="primary">Dosya yükle</a></div></section>`;
+}
+input.onchange=()=>{const files=[...input.files];input.value='';prepare(files);};
+
+async function prepare(files) {
   if(!files.length||busy)return;
-  busy=true;notice='';let warnings=[],pages=[],questions=[],names=[];
-  app.innerHTML=intro('Sorular hazırlanıyor','Dosyalar okunurken bu sekmeyi açık tut.')+'<section class="card" role="status"><h2 id="progressFile"></h2><div class="progress"><i></i></div><p id="step" class="muted"></p></section>';
+  busy=true;
+  notice='';
+  const warnings=[], pages=[], sources=[], names=[];
+  app.innerHTML=`<section class="studio">
+    ${intro('Sorular hazırlanıyor','Sorular ve cevap anahtarı eşleştiriliyor.')}
+    <section class="card" role="status"><h2 class="filename" id="progressFile"></h2>
+    <div class="progress"><i></i></div><p id="step" class="muted">Dosya açılıyor…</p></section></section>`;
   for(const [i,file] of files.entries()){
-    try{
+    try {
       if(file.size>20*1024*1024)throw Error('Dosya 20 MB sınırını aşıyor.');
       if(!/\.(pdf|png|jpe?g|webp)$/i.test(file.name)&&!['application/pdf','image/png','image/jpeg','image/webp'].includes(file.type))throw Error('Desteklenmeyen dosya türü.');
       $('#progressFile').textContent=file.name;
-      const extracted=await readFile(file,(msg,fraction)=>{$('#step').textContent=msg;$('.progress i').style.width=(100*(i+fraction)/files.length)+'%';});
-      const qs=parsePages(extracted);
-      if(!qs.length){warnings.push(file.name+' içinde soru sınırları bulunamadı. Kaynağı açıp soruyu elle girebilirsin.');qs.push(blank(0));}
-      for(const q of qs){q.page+=pages.length;questions.push(q);}
-      extracted.forEach((p,j)=>pages.push({image:p.image,label:file.name+' · Sayfa '+(j+1)}));names.push(file.name);
-    }catch(e){warnings.push(file.name+' · '+(e.name==='PasswordException'?'Parola korumalı PDF açılamadı.':e.message||'Dosya okunamadı.'));}
+      const extracted=await readFile(file,(msg,fraction)=>{
+        $('#step').textContent=msg;
+        $('.progress i').style.width=(100*(i+fraction)/files.length)+'%';
+      });
+      sources.push(extracted);
+      extracted.forEach((p,j)=>pages.push({image:p.image,label:file.name+' · Sayfa '+(j+1)}));
+      names.push(file.name);
+    } catch(e) {
+      warnings.push(file.name+' · '+(e.name==='PasswordException'?'Parola korumalı PDF açılamadı.':e.message||'Dosya okunamadı.'));
+    }
   }
-  busy=false;notice=warnings.join(' ');
-  if(!pages.length){go('#studio');return;}
-  current={id:crypto.randomUUID(),created:Date.now(),name:names[0].replace(/\.[^.]+$/,'')+(names.length>1?' + '+(names.length-1):''),pages,questions,ready:false};pos=0;await save();go('#review');
+  busy=false;
+  const questions=parseFiles(sources);
+  if(!questions.length) {
+    notice=[...warnings,pages.length?'Soru bulunamadı. Soru kökü ve şıkların birlikte göründüğü bir sayfa yükle.':''].join(' ');
+    go('#studio');
+    return;
+  }
+  notice=warnings.join(' ');
+  current={id:crypto.randomUUID(),created:Date.now(),name:names[0].replace(/\.[^.]+$/,'')+(names.length>1?' + '+(names.length-1):''),pages,questions};
+  save();
+  startGame();
 }
-function review(){
-  if(!current)return studio();
-  const q=current.questions[pos],p=current.pages[q.page];
-  app.innerHTML=intro('Soruları kontrol et','Kaynağı karşılaştır, şıkları düzenle ve doğru cevabı seç.')+
-  (notice?'<p class="note">'+escape(notice)+'</p>':'')+
-  '<div class="reviewgrid"><section class="card"><div class="reviewtop"><b class="count">Soru '+(pos+1)+' / '+current.questions.length+'</b><div><button class="quiet" id="prev" '+(pos===0?'disabled':'')+'>Önceki</button> <button class="quiet" id="next" '+(pos===current.questions.length-1?'disabled':'')+'>Sonraki</button></div></div>'+
-  '<label class="field">Soru kökü<textarea id="stem">'+escape(q.stem)+'</textarea></label>'+
-  q.options.map((o,i)=>'<label class="field">'+escape(o.id)+' şıkkı<input data-opt="'+i+'" placeholder="Metin veya görsel şık" value="'+escape(o.text)+'"></label>').join('')+
-  '<div class="actions"><button class="quiet" id="more" '+(q.options.length>=5?'disabled':'')+'>Şık ekle</button><button class="quiet" id="less" '+(q.options.length<=2?'disabled':'')+'>Son şıkkı kaldır</button></div>'+
-  '<label class="field">Doğru cevap<select id="answer"><option value="">Cevap seç</option>'+q.options.map(o=>'<option '+(q.answer===o.id?'selected':'')+'>'+escape(o.id)+'</option>').join('')+'</select></label></section>'+
-  '<section class="card"><h2>Kaynak sayfa</h2><label class="field">Belge ve sayfa<select id="page">'+current.pages.map((pg,i)=>'<option value="'+i+'" '+(i===q.page?'selected':'')+'>'+escape(pg.label)+'</option>').join('')+'</select></label><img class="source" alt="Kaynak sayfa önizlemesi"><button class="secondary" id="view">Tam ekranda incele</button></section></div>'+
-  '<p id="storageStatus" role="status" class="minor"></p><div class="actions"><button class="primary" id="play">Turu başlat</button><button class="secondary" id="add">Soru ekle</button><a href="#sets" class="quiet">Setlerime dön</a></div>';
-  $('.source').src=p.image;$('#view').onclick=()=>viewImage(p.image);
-  const dirty=()=>{current.ready=false;};$('#stem').oninput=e=>{q.stem=e.target.value;dirty();};document.querySelectorAll('[data-opt]').forEach(el=>el.oninput=()=>{q.options[Number(el.dataset.opt)].text=el.value;dirty();});
-  $('#answer').onchange=e=>{q.answer=e.target.value;dirty();save();};app.onchange=e=>{if(e.target.matches('input,textarea'))save();};
-  $('#prev').onclick=()=>{pos--;review();};$('#next').onclick=()=>{pos++;review();};
-  $('#page').onchange=e=>{q.page=Number(e.target.value);q.start=0;q.end=1;q.left=0;q.right=1;dirty();save();review();};
-  $('#add').onclick=()=>{current.questions.push(blank(q.page));pos=current.questions.length-1;dirty();save();review();};
-  $('#more').onclick=()=>{const id='ABCDE'.split('').find(id=>!q.options.some(o=>o.id===id));if(id)q.options.push({id,text:''});dirty();save();review();};
-  $('#less').onclick=()=>{if(q.options.pop().id===q.answer)q.answer='';dirty();save();review();};
-  $('#play').onclick=async()=>{
-    const bad=current.questions.findIndex(q=>!q.stem.trim()||!q.answer||q.options.length<2||new Set(q.options.map(o=>o.id)).size!==q.options.length);
-    if(bad>=0){pos=bad;notice=(bad+1)+'. sorunun kökünü, şıklarını ve doğru cevabını kontrol et.';review();return;}
-    current.ready=true;notice='';await save();startGame(current.questions);
-  };
+
+function startGame(order=current.questions.map((_,i)=>i)) {
+  game={order,index:0,picks:[]};
+  remember();
+  go('#play/'+current.id);
 }
-function startGame(questions){game={list:[...questions],index:0,xp:0,streak:0,wrong:[],selected:null};go('#play');}
+
+function openSet(set) {
+  current=set;
+  notice='';
+  game=getRound(set);
+  if(!game || game.index===game.order.length)startGame();
+  else go('#play/'+set.id);
+}
 function viewImage(src){const dlg=$('#viewer');$('.imagebox').classList.remove('big');$('.imagebox img').src=src;$('#zoom').textContent='Yakınlaştır';dlg.showModal();}
 $('#close').onclick=()=>$('#viewer').close();$('#zoom').onclick=e=>{e.target.textContent=$('.imagebox').classList.toggle('big')?'Sığdır':'Yakınlaştır';};
-async function viewQuestion(q){
+async function cropQuestion(q){
   const img=new Image();img.src=current.pages[q.page].image;await img.decode();
   const top=Math.floor(q.start*img.height),height=Math.max(1,Math.ceil(q.end*img.height)-top);
   const left=Math.floor((q.left??0)*img.width),width=Math.max(1,Math.ceil((q.right??1)*img.width)-left);
-  const c=document.createElement('canvas');c.width=width;c.height=height;c.getContext('2d').drawImage(img,left,top,width,height,0,0,width,height);viewImage(c.toDataURL('image/jpeg',.94));
+  const c=document.createElement('canvas');c.width=width;c.height=height;c.getContext('2d').drawImage(img,left,top,width,height,0,0,width,height);return c.toDataURL('image/jpeg',.94);
 }
-function play(){
-  if(!game||!current)return studio();
-  if(game.index===game.list.length){
-    app.innerHTML='<section class="card quiz">'+intro('Tur tamamlandı!',(game.list.length-game.wrong.length)+' doğru · '+game.wrong.length+' yanlış · '+game.xp+' XP')+'<div class="actions">'+(game.wrong.length?'<button class="primary" id="retry">Yanlışları tekrar et</button>':'')+'<button id="again" class="secondary">Yeniden oyna</button><a class="quiet" href="#sets">Setlerim</a></div></section>';
-    if($('#retry'))$('#retry').onclick=()=>startGame(game.wrong);$('#again').onclick=()=>startGame(current.questions);return;
+
+function editQuestion(index,adding=false) {
+  const original=current.questions[index];
+  const draft=adding
+    ? {page:original.page,start:0,end:1,stem:'',options:blankOptions(),answer:''}
+    : structuredClone(original);
+  const editor=$('#editor');
+  editor.innerHTML=`<form id="editForm">
+    <div class="row"><h2 id="editTitle">${adding?'Soru ekle':'Soruyu düzenle'}</h2>
+    <button type="button" class="tool" id="cancelTop" aria-label="Kapat">${icon('cross')}</button></div>
+    <label class="field">Soru kökü<textarea id="stem" required rows="4">${escape(draft.stem)}</textarea></label>
+    <div id="options"></div>
+    <div class="actions"><button type="button" class="quiet" id="more">Şık ekle</button>
+      <button type="button" class="quiet" id="less">Son şıkkı kaldır</button></div>
+    <label class="field">Doğru cevap<select id="answer"></select></label>
+    <label class="field">Kaynak sayfa<select id="page">${current.pages.map((pg,i)=>`<option value="${i}" ${i===draft.page?'selected':''}>${escape(pg.label)}</option>`).join('')}</select></label>
+    <button type="button" class="link" id="view">Kaynak sayfayı aç</button>
+    <div class="editActions"><button type="button" class="secondary" id="cancel">Vazgeç</button>
+    <button type="submit" class="primary">Kaydet</button></div>
+  </form>`;
+  function options() {
+    $('#options').innerHTML=draft.options.map((o,i)=>`<label class="field optionField">${escape(o.id)}
+      <textarea data-opt="${i}" aria-label="${escape(o.id)} şıkkı" rows="1" placeholder="Görsel şık için boş bırak">${escape(o.text)}</textarea></label>`).join('');
+    $('#answer').innerHTML='<option value="">Bilinmiyor · Puansız</option>'+draft.options.map(o=>`<option ${o.id===draft.answer?'selected':''}>${escape(o.id)}</option>`).join('');
+    $('#more').disabled=draft.options.length>=5;
+    $('#less').disabled=draft.options.length<=2;
   }
-  const q=game.list[game.index], answered=game.selected!==null;
-  app.innerHTML='<section class="card quiz"><div class="row"><b class="count">Soru '+(game.index+1)+' / '+game.list.length+'</b><span>'+game.xp+' XP · '+game.streak+' seri</span></div><div class="progress"><i style="width:'+100*(game.index+(answered?1:0))/game.list.length+'%"></i></div><h2>'+escape(q.stem)+'</h2><button class="quiet" id="detail">Sorunun görselini aç</button><div class="actions"></div>'+
-  q.options.map((o,i)=>'<button data-choice="'+i+'" class="choice '+(answered&&q.answer===o.id?'right':answered&&game.selected===o.id?'wrong':'')+'" '+(answered?'disabled':'')+'>'+escape(o.id)+') '+escape(o.text||'Görsel şık')+'</button>').join('')+
-  (answered?'<p role="status">'+(game.selected===q.answer?'Doğru cevap!':'Doğru cevap '+escape(q.answer)+' şıkkı.')+'</p><div class="actions"><button class="primary" id="advance">'+(game.index+1===game.list.length?'Sonucu gör':'Sonraki soru')+'</button></div>':'')+'</section>';
-  $('#detail').onclick=()=>viewQuestion(q);app.querySelectorAll('[data-choice]').forEach(b=>b.onclick=()=>{if(game.selected!==null)return;game.selected=q.options[Number(b.dataset.choice)].id;if(game.selected===q.answer){game.streak++;game.xp+=10+(game.streak%3===0?5:0);}else{game.wrong.push(q);game.streak=0;}play();});
-  if(answered)$('#advance').onclick=()=>{game.index++;game.selected=null;play();};
+  options();
+  $('#options').oninput=e=>{draft.options[Number(e.target.dataset.opt)].text=e.target.value;};
+  $('#answer').onchange=e=>{draft.answer=e.target.value;};
+  $('#more').onclick=()=>{
+    const id=[...'ABCDE'].find(id=>!draft.options.some(o=>o.id===id));
+    if(id)draft.options.push({id,text:''});
+    options();
+  };
+  $('#less').onclick=()=>{if(draft.options.pop().id===draft.answer)draft.answer='';options();};
+  $('#view').onclick=()=>viewImage(current.pages[Number($('#page').value)].image);
+  $('#cancel').onclick=$('#cancelTop').onclick=()=>editor.close();
+  $('#editForm').onsubmit=e=>{
+    e.preventDefault();
+    draft.stem=$('#stem').value.trim();
+    if(!draft.stem){$('#stem').focus();return;}
+    const page=Number($('#page').value);
+    if(page!==draft.page)Object.assign(draft,{page,start:0,end:1,left:0,right:1,figure:null});
+    if(adding) {
+      game.order.push(current.questions.length);
+      current.questions.push(draft);
+    } else {
+      delete draft.conflict;
+      current.questions[index]=draft;
+      if(!draft.options.some(o=>o.id===game.picks[game.index]))game.picks.length=game.index;
+    }
+    editor.close();
+    remember();
+    save();
+    play();
+    $('#storageStatus').textContent=adding?'Soru turun sonuna eklendi.':'Değişiklikler kaydedildi.';
+  };
+  editor.showModal();
+  editor.scrollTop=0;
 }
-function render(){
-  if(busy)return;app.onchange=null;
-  $('#setsNav').classList.toggle('active',location.hash==='#sets');$('#studioNav').classList.toggle('active',location.hash!=='#sets');
-  if(location.hash==='#sets')libraryView();else if(location.hash==='#review'&&current)review();else if(location.hash==='#play'&&game)play();else studio();
-  app.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>{current=library.find(s=>s.id===b.dataset.set);pos=0;notice='';go('#review');});
+
+function score() {
+  const result={xp:0,streak:0,correct:0,wrong:[],unknown:0,bonus:0};
+  game.picks.forEach((pick,i)=>{
+    const index=game.order[i];
+    const answer=current.questions[index].answer;
+    result.bonus=0;
+    if(!answer){result.unknown++;return;}
+    if(answer===pick){
+      result.correct++;
+      result.streak++;
+      result.bonus=result.streak%3===0?5:0;
+      result.xp+=10+result.bonus;
+    }else{
+      result.wrong.push(index);
+      result.streak=0;
+    }
+  });
+  return result;
 }
+
+function results(stats) {
+  app.innerHTML=`<section class="card quiz results">
+    <div class="reward">${icon('bolt')} ${stats.xp} XP</div>
+    <h1>Tur tamamlandı!</h1><p class="muted">${stats.correct} doğru · ${stats.wrong.length} yanlış${stats.unknown?' · '+stats.unknown+' puansız':''}</p>
+    <div class="actions">${stats.wrong.length?'<button class="primary" id="retry">Yanlışları tekrar et</button>':''}
+    <button class="secondary" id="again">Yeniden oyna</button><a class="quiet" href="#sets">Setlerim</a></div></section>`;
+  if($('#retry'))$('#retry').onclick=()=>startGame(stats.wrong);
+  $('#again').onclick=()=>startGame();
+}
+
+function play() {
+  const stats=score();
+  if(game.index===game.order.length)return results(stats);
+  const index=game.order[game.index], q=current.questions[index];
+  const pick=game.picks[game.index];
+  const answered=Boolean(pick);
+  const correct=answered && q.answer===pick;
+  const last=game.index+1===game.order.length;
+  const message=!q.answer?'Seçimin kaydedildi. Bu soru puansız.':
+    correct?'Doğru! +'+(10+stats.bonus)+' XP':'Doğru cevap '+q.answer+' şıkkı.';
+  app.innerHTML=`<section class="quiz">
+    <div class="row roundHead"><b class="count">Soru ${game.index+1} / ${game.order.length}</b>
+      <div class="stats"><span>${icon('fire')} ${stats.streak} seri</span><span>${icon('bolt')} ${stats.xp} XP</span></div></div>
+    <div class="progress"><i style="width:${100*game.picks.length/game.order.length}%"></i></div>
+    ${notice?'<p class="note">'+escape(notice)+'</p>':''}
+    <article class="card">
+      <div class="row tools"><button class="sourceLink" id="detail">${icon('image')} Kaynağı gör</button>
+        <span class="minor">${q.number?'Kitapçık · '+escape(q.number)+'. soru':''}</span>
+        <button class="tool" id="edit" title="Soruyu düzenle" aria-label="Soruyu düzenle">${icon('edit')}</button></div>
+      <h2>${escape(q.stem||'Soru görselini incele.')}</h2>
+      ${q.figure?'<button id="figure" aria-label="Şekli büyüt"><img alt="Soru şekli"></button>':''}
+      ${!q.answer&&!answered?'<p class="minor ungraded">Cevap anahtarı yok · Puansız alıştırma</p>':''}
+      ${q.options.map((o,i)=>{
+        const right=answered && o.id===q.answer;
+        const selected=o.id===pick;
+        const state=right?'right':selected?(q.answer?'wrong':'selected'):'';
+        return `<button data-choice="${i}" class="choice ${state}" ${answered?'disabled':''}>
+          <span class="letter">${escape(o.id)}</span><span>${escape(o.text||'Görsel şık')}</span>
+          ${right?icon('check'):selected&&q.answer?icon('cross'):''}</button>`;
+      }).join('')}
+      ${answered?`<div class="feedback"><b role="status">${escape(message)}</b>
+        <button class="primary" id="advance">${last?'Sonucu gör':'Sonraki soru'}</button></div>`:''}
+    </article>
+    <div id="storageStatus" class="minor" role="status"></div>
+    <div class="row under"><a class="link" href="#sets">Setlerime dön</a><button class="link" id="add">Soru ekle</button></div>
+    </section>`;
+  $('#detail').onclick=async()=>viewImage(await cropQuestion(q));
+  const figure=$('#figure');
+  if(figure){
+    cropQuestion({...q,...q.figure}).then(src=>{
+      figure.querySelector('img').src=src;
+      figure.onclick=()=>viewImage(src);
+    });
+  }
+  $('#edit').onclick=()=>editQuestion(index);
+  $('#add').onclick=()=>editQuestion(index,true);
+  for(const button of app.querySelectorAll('[data-choice]')) {
+    button.onclick=()=>{
+      if(game.picks[game.index])return;
+      game.picks.push(q.options[Number(button.dataset.choice)].id);
+      remember();
+      play();
+      $('#advance').focus({preventScroll:true});
+      $('.feedback').scrollIntoView({block:'nearest'});
+    };
+  }
+  if(answered)$('#advance').onclick=()=>{game.index++;remember();play();window.scrollTo(0,0);};
+}
+
+function render() {
+  if(busy)return;
+  if($('#editor').open)$('#editor').close();
+  if($('#viewer').open)$('#viewer').close();
+  const hash=location.hash;
+  $('#setsNav').classList.toggle('active',hash==='#sets');
+  $('#studioNav').classList.toggle('active',!hash || hash==='#studio');
+  if(hash==='#sets')libraryView();
+  else if(hash.startsWith('#play/')) {
+    const set=library.find(s=>s.id===hash.slice(6));
+    if(!set)return go('#sets');
+    if(current!==set || !game){
+      current=set;
+      game=getRound(set) || {order:set.questions.map((_,i)=>i),index:0,picks:[]};
+    }
+    play();
+  } else if(hash==='#review'||hash==='#play')return go('#sets');
+  else studio();
+  app.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>openSet(library.find(s=>s.id===b.dataset.set)));
+}
+
 library=(await allSets().catch(()=>{volatile=true;return [];})).sort((a,b)=>b.created-a.created);
 if(volatile)notice='Bu tarayıcıda kalıcı kayıt kullanılamıyor. Setler bu sekmede tutulacak.';
-window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});render();
+window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
+render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

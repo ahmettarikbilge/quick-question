@@ -1,58 +1,122 @@
 const marker = /^\s*(?:Soru\s*)?(\d{1,3})\s*(?:[.)]|-(?!\s*\d))\s*/i;
-const keyTitle = /(?:cevap|yan[ıi]t)\s+anahtar[ıi]/i;
-const labels = /(?:^|\s)([A-E])\s*[).:](?=\s*\S|$)\s*/g;
+const keyTitle = /(?:cevap|yan[ıi]t)\s+anahtar[ıiİI]|answer\s+key/iu;
+const labels = /(?:^|\s)([A-E])\s*[).:]\s*/g;
+const keyPair = /\b(\d{1,3})\s*[-.:)]?\s*([A-E])\b/gi;
+const inlineKey = /(?:^|\s)(?:(?:doğru\s+)?(?:cevap|yanıt)|(?:correct\s+)?answer)\s*[:：=\-]\s*([A-E])\s*[.)]?\s*$/iu;
 
-export function parsePages(pages) {
-  const keys = new Map(), drafts = [];
-  let inKey = false;
+export const blankOptions = () => ['A','B','C','D'].map(id=>({id,text:''}));
+
+function addKey(keys, number, letter) {
+  if (keys.has(number) && keys.get(number) !== letter) keys.set(number, '');
+  else keys.set(number, letter);
+}
+
+function applyKeys(questions, keys) {
+  const unique = new Map();
+  for (const q of questions) {
+    if (q.number) unique.set(q.number, unique.has(q.number) ? null : q);
+  }
+  for (const [number, answer] of keys) {
+    const q = unique.get(number);
+    if (!q) continue;
+    if (!q.options.some(o=>o.id === answer) || (q.answer && q.answer !== answer)) {
+      q.answer = '';
+      q.conflict = true;
+    } else if (!q.conflict) q.answer = answer;
+  }
+}
+
+// Keep each booklet's own key local. A separate key can only fill unique question numbers.
+export function parseFiles(files) {
+  const questions = [];
+  const shared = new Map();
+  let offset = 0;
+  for (const pages of files) {
+    const keys = new Map();
+    const found = parsePages(pages, keys);
+    if (!found.length) {
+      for (const [number,letter] of keys) addKey(shared,number,letter);
+    }
+    for (const q of found) {
+      q.page += offset;
+      questions.push(q);
+    }
+    offset += pages.length;
+  }
+  applyKeys(questions,shared);
+  return questions;
+}
+
+export function parsePages(pages, keys = new Map()) {
+  const drafts = [];
   for (const [page, source] of pages.entries()) {
-    let chunk = [], number = null, inlineAnswer = null, column = null;
-    const finish = end => {
+    let chunk = [], number = null, column;
+    let inKey = false;
+    function finish(end, answer = '') {
       if (!chunk.length) return;
-      const raw = chunk.map(line => line.text).join('\n');
+      const raw = chunk.map(line=>line.text).join('\n');
       const hits = [...raw.matchAll(labels)];
-      const body = raw.slice(0, hits[0]?.index ?? raw.length).replace(marker, '').trim();
-      const options = hits.map((hit,i) => ({id:hit[1], text:raw.slice(hit.index + hit[0].length, hits[i+1]?.index ?? raw.length).trim()}));
-      if (body && (hits.length >= 2 || body.includes('?'))) {
-        drafts.push({page, number, stem:body, options:options.length ? options : blankOptions(), answer:options.some(o=>o.id===inlineAnswer) ? inlineAnswer : '', left:column?.left ?? 0, right:column?.right ?? 1, start:Math.max(0,chunk[0].top-.008), end:Math.min(end,1)});
-      }
-      chunk=[]; inlineAnswer=null;
-    };
-    for (const line of source.lines) {
-      if (line.column !== column) {finish(1);number=null;column=line.column;}
-      // Embedded fonts can split a single heading into several positioned text runs.
-      const inline = /^(?:DOĞRUCEVAP|DOĞRUYANIT|CORRECTANSWER)[:：]([A-E])\.?$/u.exec(
-        line.text.normalize('NFC').replace(/\s/g,'').toLocaleUpperCase('tr-TR')
-      );
-      if (inline) {
-        inlineAnswer=inline[1].toUpperCase();
-        finish(line.top);
-        number=null;
-        continue;
-      }
-      const key = keyTitle.exec(line.text);
-      if (key) {finish(line.top); inKey=true;}
-      if (inKey) {
-        const keyText = key ? line.text.slice(key.index + key[0].length) : line.text;
-        for (const match of keyText.matchAll(/(\d{1,3})\s*[-.:)]?\s*([A-E])\b/gi)) {
-          const letter=match[2].toUpperCase();
-          keys.set(match[1],keys.has(match[1]) && keys.get(match[1])!==letter ? '' : letter);
+      let stem = raw.slice(0,hits[0]?.index ?? raw.length).replace(marker,'').trim();
+      const questionEnd = chunk.findIndex(line=>line.text.endsWith('?'));
+      const firstChoice = chunk.find(line=>/^A\s*[).:]/.test(line.text));
+      let figure = null;
+      if (questionEnd >= 0 && firstChoice && /şekil|şekli|grafi|tablo|diagram|figure|graph/i.test(stem)) {
+        const start = chunk[questionEnd].bottom ?? chunk[questionEnd].top+.026;
+        if (firstChoice.top-start > .065) {
+          figure={start:start+.011,end:firstChoice.top-.004};
+          stem=chunk.slice(0,questionEnd+1).map(line=>line.text).join(' ').replace(marker,'').trim();
         }
+      }
+      const options = hits.map((hit,i)=>({
+        id:hit[1],
+        text:raw.slice(hit.index+hit[0].length, hits[i+1]?.index ?? raw.length).trim()
+      }));
+      const distinct = new Set(options.map(o=>o.id));
+      if (stem && (distinct.size >= 2 || stem.includes('?'))) {
+        const valid = distinct.size === options.length && distinct.size >= 2;
+        drafts.push({
+          page,number,stem,figure,options:valid ? options : blankOptions(),
+          answer:valid && distinct.has(answer) ? answer : '',
+          left:column?.left ?? 0,right:column?.right ?? 1,
+          start:Math.max(0,chunk[0].top-.008),end:Math.min(end,1)
+        });
+      }
+      chunk=[];
+      number=null;
+    }
+    for (const line of source.lines) {
+      if (line.column !== column) {finish(1);column=line.column;}
+      const text = line.text.normalize('NFC').trim();
+      if (!text) continue;
+      const heading = keyTitle.exec(text);
+      const pairs = [...text.matchAll(keyPair)];
+      const purePairs = pairs.length && !text.replace(keyPair,'').replace(/[\s,;|./-]/g,'');
+      if (heading || (purePairs && (pairs.length >= 2 || !chunk.length))) {
+        finish(line.top);
+        inKey = true;
+      }
+      if (inKey) {
+        for (const match of pairs) addKey(keys,match[1],match[2].toUpperCase());
         continue;
       }
-      const found = line.text.match(marker);
-      if (found) {finish(line.top); number=found[1];}
-      chunk.push(line);
+      // Some PDF fonts split “DOĞRU” into multiple runs.
+      const compact = text.replace(/\s/g,'').toLocaleUpperCase('tr-TR');
+      const fullLine = /^(?:DOĞRUCEVAP|DOĞRUYANIT|CORRECTANSWER|CEVAP|YANIT|ANSWER)[:：=\-]?([A-E])[.)]?$/.exec(compact);
+      const tail = inlineKey.exec(text);
+      if (fullLine || tail) {
+        if (!fullLine && tail.index > 0) chunk.push({...line,text:text.slice(0,tail.index)});
+        finish(line.top,(fullLine || tail)[1].toUpperCase());
+        continue;
+      }
+      const found = text.match(marker);
+      if (found) {finish(line.top);number=found[1];}
+      chunk.push({...line,text});
     }
     finish(1);
   }
-  for(const q of drafts) {
-    const key=keys.get(q.number);
-    if(!q.answer && key && drafts.filter(x=>x.number===q.number).length===1 && q.options.some(o=>o.id===key)) q.answer=key;
-  }
+  applyKeys(drafts,keys);
   return drafts;
 }
-export const blankOptions = () => ['A','B','C','D'].map(id=>({id,text:''}));
 
 function pdfLines(items, view, pdf) {
   const runs=items.filter(i=>i.str?.trim()).map(i=>{
@@ -79,7 +143,7 @@ function joinRows(runs,view) {
     if(row && Math.abs(row.y-run.y)<Math.min(run.height*.45,6)) row.runs.push(run);
     else rows.push({y:run.y,runs:[run]});
   }
-  return rows.map(row=>({text:row.runs.sort((a,b)=>a.x-b.x).map(r=>r.text).join(' '),top:Math.max(0,(row.y-Math.max(...row.runs.map(r=>r.height)))/view.height)}));
+  return rows.map(row=>({text:row.runs.sort((a,b)=>a.x-b.x).map(r=>r.text).join(' '),bottom:row.y/view.height,top:Math.max(0,(row.y-Math.max(...row.runs.map(r=>r.height)))/view.height)}));
 }
 const vendor=new URL('./vendor/',import.meta.url).href;
 let ocrScript;
@@ -96,7 +160,7 @@ export async function readFile(file, report) {
   async function recognize(canvas) {
     worker ??= await getWorker();
     const {data}=await worker.recognize(canvas,{}, {blocks:true});
-    return (data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines.map(l=>({text:l.text.trim(),top:l.bbox.y0/canvas.height}))));
+    return (data.blocks||[]).flatMap(b=>b.paragraphs.flatMap(p=>p.lines.map(l=>({text:l.text.trim(),top:l.bbox.y0/canvas.height,bottom:l.bbox.y1/canvas.height}))));
   }
   function snapshot(canvas,lines) {
     pages.push({image:canvas.toDataURL('image/jpeg',.88),lines});
