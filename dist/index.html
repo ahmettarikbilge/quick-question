@@ -1,19 +1,48 @@
 <!doctype html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f8f8fb"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Quick Question"><title>Quick Question · Soru atölyesi</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./assets/icon-192.png"><link rel="icon" href="./assets/icon.svg"><link rel="stylesheet" href="./style.css"></head>
 <body>
-<header><div class="bar"><a class="brand" href="#studio"><img src="./assets/icon.svg" width="36" height="36" alt="">Quick Question</a><nav aria-label="Ana menü"><a href="#studio" id="studioNav">Atölye</a><a href="#sets" id="setsNav">Setlerim</a><button id="install" type="button" aria-label="Uygulamayı yükle" title="Uygulamayı yükle"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Uygulamayı yükle</span></button></nav></div></header>
+<header><div class="bar"><a class="brand" href="#studio"><img src="./assets/icon.svg" width="36" height="36" alt="">Quick Question</a><nav aria-label="Ana menü"><a href="#studio" id="studioNav">Atölye</a><a href="#sets" id="setsNav">Setlerim</a><a id="wordsNav" href="#words">Kelimelerim</a><button id="install" type="button" aria-label="Uygulamayı yükle" title="Uygulamayı yükle"><svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Uygulamayı yükle</span></button></nav></div></header>
 <main id="app"></main>
+<dialog id="cloudDialog" aria-labelledby="cloudTitle">
+ <div class="row"><h2 id="cloudTitle">Bulut asistanı ve eşitleme</h2><form method="dialog"><button class="tool" aria-label="Kapat">✕</button></form></div>
+ <p id="cloudState"></p>
+ <p class="minor">Workers Free planında kal. Ücretsiz kota bittiğinde yerel ipuçları ve sözlük çalışmaya devam eder. Uygulama hiçbir üçüncü taraf hesabına bağlı değildir.</p>
+ <details id="newSetup">
+ <summary>İlk cihazı bağla</summary>
+ <ol><li>Cloudflare’da Workers &amp; Pages bölümünden bir Worker oluştur. Workers AI bağlantısının adını <b>AI</b> yap.</li>
+ <li>Telefon ve bilgisayar arasında otomatik eşitleme için ücretsiz bir KV Namespace oluşturup Worker’a <b>SYNC</b> adıyla bağla (isteğe bağlı).</li>
+ <li>Bu cihazda aşağıdaki kodu kopyala. Worker’ın <b>Edit code</b> ekranındaki kodun tamamını değiştirip <b>Deploy</b> seç.
+ <button id="copyWorker" class="quiet" type="button">Worker kodunu kopyala</button><span id="copyInfo" role="status"></span></li>
+ <li>Worker adresini buraya yapıştırıp bağlantıyı doğrula. Cloudflare API anahtarı gerekmez.</li></ol>
+ </details>
+ <form id="cloudForm">
+ <details id="otherDevice"><summary>Başka cihazdan eşleştir</summary>
+ <p class="minor">Bağlı cihazda Bulut bölümünden eşleştirme kodunu kopyala. Buraya yalnızca kendi cihazından gelen kodu yapıştır.</p>
+ <label class="field">Eşleştirme kodu<input type="password" id="pairCode" autocomplete="off" spellcheck="false"></label></details>
+ <label class="field">Worker adresi<input required id="workerUrl" placeholder="https://quick-question-ai.hesap.workers.dev" inputmode="url" autocapitalize="none" spellcheck="false"></label>
+ <button class="primary" id="checkCloud">Doğrula ve kaydet</button>
+ </form>
+ <p id="cloudInfo" role="status"></p>
+ <div id="pairedTools" hidden>
+ <button id="exportPair" class="quiet">Eşleştirme kodunu kopyala</button>
+ <p class="minor">Kod, asistanına ve eşitlemeye erişim izni verir. Yalnızca kendi cihazlarına aktar. Bağlantıyı kesmek bu cihazdaki kaydı siler. Tüm cihazların erişimini kaldırmak için Worker kodunu yenile.</p>
+ <button id="disconnect" class="link">Bu cihazın bağlantısını kes</button>
+ </div>
+</dialog>
+
 <input id="files" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" multiple hidden>
+<input id="backupFile" type="file" accept="application/json,.json" hidden>
+<dialog id="deleteDialog" aria-labelledby="deleteTitle"></dialog>
 <dialog id="mapDialog" aria-label="Soru haritası"></dialog>
 <dialog id="installDialog" aria-labelledby="installTitle">
 <div class="row"><h2 id="installTitle">Quick Question’ı yükle</h2><form method="dialog"><button class="secondary">Kapat</button></form></div>
 <button class="primary" id="nativeInstall" hidden>Bu cihaza yükle</button>
-<section class="phoneInstall"><img src="./assets/install.png" alt="Telefonda Quick Question’ı açan QR kod"><div><h3>Telefonda aç</h3><p>Telefonun kamerasıyla kodu okut. Gerekirse siteyi açtığın hesapla giriş yap.</p></div></section>
 <p><b>iPhone ve iPad</b><br>Safari’de Paylaş menüsünden Ana Ekrana Ekle’yi seç. Web Uygulaması Olarak Aç seçeneğini etkinleştirip Ekle’ye dokun.</p>
 <p><b>Android</b><br>Chrome menüsünde Yükle ve kısayol oluştur ya da Ana ekrana ekle seçeneğini açıp Yükle’ye dokun.</p>
 <p class="desktopGuide"><b>Bilgisayar</b><br>Safari’de Dosya menüsünden Dock’a Ekle’yi seç. Chrome’da Yayınla, kaydet ve paylaş menüsünden Sayfayı uygulama olarak yükle’yi seç.</p>
-<p class="minor">Setler ve tur ilerlemesi bu cihazdaki uygulamada saklanır.</p>
+<p class="minor">Aynı eşleştirme kodunu girdiğin tüm cihazlarda sorular, şekiller, turlar ve kelime kartları otomatik eşitlenir. İstersen Setlerim ekranından JSON yedeği alıp aktarabilirsin.</p>
 </dialog>
+<dialog id="wordDialog" aria-label="Kelime kartı"></dialog>
 <dialog id="editor" aria-labelledby="editTitle"></dialog>
 <dialog id="viewer"><div class="viewerbar"><b>Kaynak sayfa</b><button id="zoom">Yakınlaştır</button><button id="close">Kapat</button></div><div class="imagebox"><img alt="Yüklenen belgenin kaynak sayfası"></div></dialog>
 <script src="./install.js"></script><script type="module" src="./app.js"></script></body></html>

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {parseFiles,parsePages} from '../dist/reader.js';
+import {rowsFromRuns} from '../dist/layout.js';
+
+const page=(...rows)=>({lines:rows.map((text,i)=>({top:i*.05,bottom:i*.05+.025,text}))});
+const quiz=page('1. Which one?', 'A) a red', 'house', 'B) blue', 'C) white', '2. Test', '(A) Yes (B) No');
+const [one,two]=parseFiles([[quiz],[page('Answer key','1-B  2-A')]]);
+assert.equal(one.options[0].text,'a red house');
+assert.equal(one.answer,'B');
+assert.equal(two.answer,'A');
+assert.equal(parseFiles([[quiz],[quiz],[page('Answer key','1-A 2-B')]])[0].answer,'');
+assert.equal(parsePages([page('4. Ne?', 'A) Bir B) İki','DO Ğ RU CEVAP: B')])[0].answer,'B');
+assert.equal(parsePages([page('Açıklama?', '23.', '24.', '25.')]).length,0);
+assert.deepEqual(parsePages([page('Find the correct word.', 'A alpha','B beta')])[0].options.map(x=>x.text),['alpha','beta']);
+const lines=rowsFromRuns([['1. Bir',.1,.12],['2. İki',.55,.12],['A) a B) b',.1,.15],['A) c B) d',.55,.15]]
+  .map(([text,x,y])=>({text,x,y,end:x+.15,h:.02})));
+assert.deepEqual(parsePages([{lines}]).map(q=>q.stem),['Bir','İki']);
+const shared=page('1 - 2. soruları cevaplayınız.', 'Ortak paragraf.', '1. İlk?', 'A) x B) y','2. Son?', 'A) x B) z');
+assert(parsePages([shared]).every(q=>q.stem.includes('Ortak paragraf')));
+console.log('Soru ayrıştırma kontrolleri geçti.');
+const blanks=parsePages([page('17-18: Fill the gaps.', 'One (17)---- two (18)----.', '17.', 'A) a B) b', '18.', 'A) c B) d','Go on to the next page.')]);
+assert.equal(blanks.length,2);
+assert(blanks[1].stem.includes('(18) numaralı'));
+assert.equal(blanks[1].options[1].text,'d');
+const social=parsePages([page('21.-25. sorularda, parçada boş bırakılan yerlere','uygun düşen ifadeyi bulunuz.','Learning (21)---- matters.','21.','A) once B) now C) before D) in E) also'),page('Cevap anahtarı','21. C')]);
+assert.equal(social[0].answer,'C');
+assert.match(social[0].stem,/Learning/);
+const wrapped=parsePages([page('44. Choose.', 'A) a B) b C) c D) MÖ', '9. yüzyılda başlamıştır.', 'E) e')]);
+assert.equal(wrapped[0].options.length,5);
+assert.match(wrapped[0].options[3].text,/9\. yüzyılda/);

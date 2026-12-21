@@ -1,0 +1,13 @@
+import {strict as assert} from 'node:assert';
+import {readFileSync} from 'node:fs';
+import {core,annotated,pairFor} from '../dist/gloss.js';
+globalThis.fetch=async()=>({json:()=>JSON.parse(readFileSync('dist/vendor/synonyms.json'))});
+assert.deepEqual(annotated('go against: oppose: karşı çıkmak'),['go against','oppose','karşı çıkmak']);
+assert.equal(annotated('12:30:00'),null);
+assert.deepEqual(await pairFor('constitutes'),['form','oluşturmak']);
+assert.deepEqual(await pairFor('picked up'),['collect','alıp götürmek']);
+assert.deepEqual(await pairFor('prioritize'),['give priority to','öncelik vermek']);
+assert.deepEqual(await pairFor('stagnation'),['inactivity','durgunluk']);
+assert.equal((await pairFor('breathe'))[0],'respire');
+for(const word of 'inception mindset entanglement indication prevention classification assurance substitution stagnation consistency variable accessible debatable comprehensive superficial faithfully thoroughly accidentally ambiguously vaguely restrain perceive necessitate prioritise constitute'.split(' ').concat(['go against','hand in','break down','pick up','run into']))assert(core.has(word));
+console.log('Sınav kelimeleri, kalıplar ve sözlük kontrolleri geçti.');
