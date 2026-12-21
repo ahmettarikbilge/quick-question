@@ -1,5 +1,6 @@
-const cacheName='quick-question-demo-v4';
-const appFiles=['./', './app.js', './reader.js', './style.css', './manifest.webmanifest', './assets/icon.svg', './assets/geometri.pdf','./install.js','./assets/install.png','./assets/icon-192.png','./assets/icon-512.png'];
+const cacheName='quick-question-demo-v17';
+const setFiles=['./sets/6d5b2026-0002-4000-8000-000000000020.json'];
+const appFiles=['./', './app.js','./round.js','./pool.js','./pronounce.js','./voice-worker.js','./catalog.js','./sync.js', './reader.js','./layout.js','./words.js','./gloss.js','./vendor/synonyms.json','./vendor/LICENSE-wordnet.txt','./tutor.js','./cloud.js','./qq-worker.js','./vendor/en-roles.json','./assets/english.pdf', './style.css', './manifest.webmanifest', './assets/icon.svg', './assets/geometri.pdf','./install.js','./assets/install.png','./assets/icon-192.png','./assets/icon-512.png'];
 const readerFiles=[
   './vendor/pdf.min.mjs',
   './vendor/pdf.worker.min.mjs',
@@ -21,6 +22,9 @@ const readerFiles=[
   './vendor/tesseract-core-lstm.wasm',
   './vendor/tesseract.min.js',
   './vendor/tur.traineddata.gz',
+  './vendor/eng.traineddata.gz',
+  './vendor/en-tr.json',
+  './vendor/LICENSE-en-tr',
   './vendor/wasm/jbig2.wasm',
   './vendor/wasm/openjpeg.wasm',
   './vendor/wasm/openjpeg_nowasm_fallback.js',
@@ -28,13 +32,26 @@ const readerFiles=[
   './vendor/worker.min.js',
 ];
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll([...appFiles,...readerFiles])).then(()=>self.skipWaiting()));
+  event.waitUntil(caches.open(cacheName).then(cache=>cache.addAll([...appFiles,...readerFiles,...setFiles])).then(()=>self.skipWaiting()));
 });
 self.addEventListener('activate',event=>{
-  event.waitUntil(Promise.all(['quick-question-demo-v3','quick-question-demo-v1','quick-question-demo-v2'].map(name=>caches.delete(name))).then(()=>self.clients.claim()));
+  event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(name=>name!==cacheName).map(name=>caches.delete(name)))).then(()=>self.clients.claim()));
 });
 self.addEventListener('fetch',event=>{
+  if(new URL(event.request.url).pathname.startsWith('/api/'))return;
   if(event.request.method!=='GET'||new URL(event.request.url).origin!==self.location.origin)return;
+  if(new URL(event.request.url).pathname.endsWith('/vendor/flite.wasm')){
+    event.respondWith((async()=>{
+      const cache=await caches.open(cacheName);
+      const stored=await cache.match(event.request);
+      if(stored)return stored;
+      const response=await fetch(event.request);
+      if(response.ok&&response.headers.get('content-type')?.includes('wasm'))
+        await cache.put(event.request,response.clone()).catch(()=>{});
+      return response;
+    })());
+    return;
+  }
   event.respondWith(fetch(event.request).catch(async()=>{
     const cache=await caches.open(cacheName);
     return await cache.match(event.request)||Response.error();
