@@ -1,4 +1,4 @@
-const cacheName='quick-question-demo-v17';
+const cacheName='quick-question-demo-v18';
 const setFiles=['./sets/6d5b2026-0002-4000-8000-000000000020.json'];
 const appFiles=['./', './app.js','./round.js','./pool.js','./pronounce.js','./voice-worker.js','./catalog.js','./sync.js', './reader.js','./layout.js','./words.js','./gloss.js','./vendor/synonyms.json','./vendor/LICENSE-wordnet.txt','./tutor.js','./cloud.js','./qq-worker.js','./vendor/en-roles.json','./assets/english.pdf', './style.css', './manifest.webmanifest', './assets/icon.svg', './assets/geometri.pdf','./install.js','./assets/install.png','./assets/icon-192.png','./assets/icon-512.png'];
 const readerFiles=[
