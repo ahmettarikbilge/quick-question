@@ -2,7 +2,7 @@ import {categories,pool,draw,assemble} from './pool.js';
 import {exams} from './catalog.js';
 import {annotated} from './gloss.js';
 import {syncEnabled,startSync,changed,syncLabel,refresh} from './sync.js';
-import {setup} from './cloud.js';
+import {setup,checkPairLink} from './cloud.js';
 import {splitStem,fresh,marked,toggleStar,scoreRound,activate,answerAt,reviewGroups,mergeRound} from './round.js';
 import {study,vocabulary,wordCards} from './words.js';
 import {readFile,parseFiles,blankOptions} from './reader.js';
@@ -871,6 +871,8 @@ function render() {
 library=(await allSets().catch(()=>{volatile=true;return [];})).sort((a,b)=>b.created-a.created);
 if(volatile)notice='Bu tarayıcıda kalıcı kayıt kullanılamıyor. Setler bu sekmede tutulacak.';
 window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
+const pairNote=await checkPairLink();
+if(pairNote)notice=pairNote;
 render();
 initializeAccount();
 if('serviceWorker' in navigator && !window.quickQuestionDesktop)navigator.serviceWorker.register('./sw.js').catch(()=>{});

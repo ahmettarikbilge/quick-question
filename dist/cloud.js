@@ -90,6 +90,11 @@ export function setup(){
       finally{btn.disabled=false;}
     };
     $('#exportPair').onclick=()=>copy(config.url+'#'+config.token,info);
+    if($('#exportLink'))$('#exportLink').onclick=()=>{
+      const base=location.protocol.startsWith('http')&&!location.hostname.startsWith('127.')&&location.hostname!=='localhost'
+        ?location.origin+location.pathname:'https://ahmettarikbilge.github.io/quick-question/';
+      copy(base+'#pair='+encodeURIComponent(config.url+'#'+config.token),info);
+    };
     $('#disconnect').onclick=()=>{
       localStorage.removeItem(key);localStorage.removeItem(pending);cache.clear();label();refresh();dlg.close();
     };
@@ -121,6 +126,25 @@ export function setup(){
     address.readOnly=!!config;
     dlg.showModal();dlg.scrollTop=0;
   };
+}
+export async function checkPairLink(){
+  if(!location.hash.startsWith('#pair='))return '';
+  const raw=decodeURIComponent(location.hash.slice(6));
+  history.replaceState(null,'','#studio');
+  const parts=raw.split('#');
+  const url=parts[0],token=parts.at(-1);
+  if(!url||!token||!/^[a-f0-9]{48}$/.test(token))return 'Eşleştirme linki geçersiz.';
+  try{
+    const next={url:endpoint(url),engine:'qwen',token};
+    const result=await request(next,{task:'status'});
+    if(result.ready!==true)throw Error('unavailable');
+    next.ai=result.ai!==false;
+    next.sync=Boolean(result.sync);
+    localStorage.setItem(key,JSON.stringify(next));
+    localStorage.removeItem(pending);
+    cache.clear();label();refresh();
+    return next.sync?'Cihaz otomatik eşleştirildi · AI ve eşitleme etkin.':'Cihaz otomatik eşleştirildi · AI etkin.';
+  }catch(err){return message(err);}
 }
 export function cloudAction(container,q,card=null,onUse=null){
   const config=getPair();
